@@ -17,16 +17,14 @@ __global__ void initParticlesKernel(float4* positions, float4* velocities, Simul
     float dy = r * sinf(phi) * sinf(theta);
     float dz = r * cosf(phi);
 
-    positions[idx] = make_float4(params.starPos.x + dx, params.starPos.y + dy, params.starPos.z + dz, 1.0f); // w=1 means active
+    positions[idx] = make_float4(params.starPos.x + dx, params.starPos.y + dy, params.starPos.z + dz, 1.0f); 
 
-    // Calculate initial orbital velocity magnitude for the particle to orbit the star
     float v_mag = sqrtf(params.G * params.starMassInitial / (r + params.softening));
-    
-    // Calculate tangential direction vector (cross product of position and "up" vector)
+
     float3 r_vec = make_float3(dx, dy, dz);
     float3 up = make_float3(0.0f, 1.0f, 0.0f);
     if (abs(dy) > 0.99f * r) {
-        up = make_float3(1.0f, 0.0f, 0.0f); // Avoid singularity at poles
+        up = make_float3(1.0f, 0.0f, 0.0f); 
     }
     float3 v_dir = make_float3(r_vec.y * up.z - r_vec.z * up.y,
                                r_vec.z * up.x - r_vec.x * up.z,
@@ -34,8 +32,7 @@ __global__ void initParticlesKernel(float4* positions, float4* velocities, Simul
     float v_dir_len = sqrtf(v_dir.x*v_dir.x + v_dir.y*v_dir.y + v_dir.z*v_dir.z);
     v_dir.x /= v_dir_len; v_dir.y /= v_dir_len; v_dir.z /= v_dir_len;
 
-    // Add random thermal velocity to prevent the particles from forming a single perfect 1D stream
-    float thermal_v = 3.0f; // Adjust this for more/less gas expansion
+    float thermal_v = 3.0f; 
     float tx = (curand_uniform(&state) - 0.5f) * 2.0f * thermal_v;
     float ty = (curand_uniform(&state) - 0.5f) * 2.0f * thermal_v;
     float tz = (curand_uniform(&state) - 0.5f) * 2.0f * thermal_v;
@@ -55,39 +52,34 @@ __global__ void updateParticlesKernel(float4* positions, float4* velocities, Sim
 
     if (pos.w == 0.0f) return;
 
-    // Calculate distance and gravity from Black Hole
     float3 p = make_float3(pos.x, pos.y, pos.z);
     float distSqBH = p.x*p.x + p.y*p.y + p.z*p.z;
     float distBH = sqrtf(distSqBH);
-    
-    // Check if the particle crossed the Event Horizon
+
     if (distBH < params.eventHorizon) {
-        pos.w = 0.0f; // Mark as absorbed
+        pos.w = 0.0f; 
         positions[idx] = pos;
         return;
     }
-    
+
     atomicAdd(d_activeCount, 1);
 
-    // Apply Black Hole gravity
     float f_bh = params.G * params.bhMass / (distSqBH + params.softening);
     float3 a = make_float3(-p.x/distBH * f_bh, -p.y/distBH * f_bh, -p.z/distBH * f_bh);
 
-    // If the star has not fractured, apply self-gravity from the Star's Center of Mass
     if (!params.tidalFracture) {
         float dx = params.starPos.x - p.x;
         float dy = params.starPos.y - p.y;
         float dz = params.starPos.z - p.z;
         float distSqStar = dx*dx + dy*dy + dz*dz;
         float distStar = sqrtf(distSqStar);
-        
+
         float f_star = params.G * params.starMassCurrent / (distSqStar + params.softening);
         a.x += dx/distStar * f_star;
         a.y += dy/distStar * f_star;
         a.z += dz/distStar * f_star;
     }
 
-    // Semi-implicit Euler integration
     vel.x += a.x * params.dt;
     vel.y += a.y * params.dt;
     vel.z += a.z * params.dt;
@@ -119,7 +111,7 @@ int launchUpdateParticles(float4* positions, float4* velocities, SimulationParam
     int threads = 256;
     int blocks = (numParticles + threads - 1) / threads;
     updateParticlesKernel<<<blocks, threads>>>(positions, velocities, d_params, d_activeCount);
-    
+
     int activeCount = 0;
     cudaMemcpy(&activeCount, d_activeCount, sizeof(int), cudaMemcpyDeviceToHost);
     return activeCount;

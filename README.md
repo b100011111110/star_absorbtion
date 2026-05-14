@@ -1,11 +1,6 @@
 # Black Hole Star Absorption Simulation
 
-A high-performance CUDA/OpenGL N-body simulation of a star undergoing a Tidal Disruption Event (TDE) by a black hole.
-
-## Overview
-This project visualizes the catastrophic and fascinating astrophysical phenomenon where a star passes too close to a supermassive black hole. Using high-performance parallel computing (CUDA) combined with rapid rendering (OpenGL), the simulation calculates the gravitational forces on up to **4 million individual gas particles** in real time. 
-
-By applying strict orbital mechanics, Roche Limit physics, and thermal gas dynamics, the simulation authentically models how a star is "spaghettified" and swallowed by an event horizon.
+A high-performance CUDA/OpenGL N-body simulation of a star undergoing a Tidal Disruption Event (TDE) by a supermassive black hole.
 
 ## Screenshots
 
@@ -19,83 +14,58 @@ By applying strict orbital mechanics, Roche Limit physics, and thermal gas dynam
 
 ---
 
-## 🌌 The Physics Model
+## 🌌 Mathematical Physics Model
 
-### 1. Macro-Gravity Approach
-Computing gravity directly between 4 million particles ($O(N^2)$ complexity) would be impossible in real-time. Instead, this simulation relies on a **Macro-Gravity** technique:
-- The **Black Hole** is a stationary mass at the origin `(0, 0, 0)` that acts on every single particle.
-- The **Star** has a central point (Center of Mass) that acts as a gravitational anchor for the gas particles, holding them together in a spherical shape. 
+This simulation uses a physically rigorous "Macro-Gravity" approach to compute interactions for 4 million gas particles.
 
-### 2. Meaningful Orbital Mechanics
-The star is not given an arbitrary velocity. Instead, the simulation utilizes the **Vis-viva equation** to calculate the exact initial velocity required to place the star on a highly elliptical, grazing trajectory.
-- **Apoapsis (Furthest point):** 150 units.
-- **Periapsis (Closest point):** 5 units.
-- By guaranteeing the star's periapsis is deep within the Black Hole's event horizon (15 units), we ensure a direct, visually spectacular plunge leading to >90% mass absorption.
+### 1. The Vis-viva Equation (Orbital Kinematics)
+To guarantee a grazing trajectory that causes a Tidal Disruption Event without a direct collision, the star's initial velocity is derived using the Vis-viva equation:
 
-### 3. The Roche Limit & Tidal Disruption Event (TDE)
-As the star approaches the black hole, the simulation continuously monitors the distance between them.
-- When the distance shrinks past the **Roche Limit** (the point where the black hole's tidal forces exceed the star's self-gravity), a *gravity fracture* occurs.
-- The star's center of mass instantly loses its gravitational grip on the gas particles.
-- The particles are left purely at the mercy of the black hole, causing the spherical star to violently stretch into an accretion stream.
+$$v = \sqrt{G M_{bh} \left( \frac{2}{r} - \frac{1}{a} \right)}$$
 
-### 4. Thermal Gas Expansion
-If particles only had orbital velocity, they would form a perfectly thin, 1D "snake" when the star fractures. Real gas has internal pressure. The simulation assigns a randomized **thermal velocity** to every particle upon initialization. When the star fractures, this thermal energy causes the gas to naturally expand and bloom into a 3D accretion disk.
+Where:
+- $G$ is the gravitational constant.
+- $M_{bh}$ is the mass of the black hole.
+- $r$ is the current distance (initialized at apoapsis $r_a$).
+- $a$ is the semi-major axis, defined as $a = \frac{r_a + r_p}{2}$.
 
----
+For the simulation, we fix the apoapsis $r_a = 150.0$ and periapsis $r_p = 5.0$. The initial velocity vector is therefore entirely tangential to the radius vector at $r_a$:
+$$v_a = \sqrt{G M_{bh} \frac{2 r_p}{r_a (r_a + r_p)}}$$
 
-## 💻 Architecture & Code Structure
+### 2. The Roche Limit (Tidal Fracture)
+A star will hold itself together via self-gravity until the black hole's tidal forces stretch the star beyond its structural integrity. The distance at which this occurs is the Roche Limit $d_{roche}$:
 
-### 1. CUDA Kernels (`kernel.cu`, `kernel.h`)
-The heavy lifting is completely offloaded to the GPU:
-- **`initParticlesKernel`**: Uses `curand` to distribute 4 million particles in a volumetric sphere around the star's center of mass, calculating individual tangential orbital velocities and thermal expansion vectors.
-- **`updateParticlesKernel`**: Computes the gravitational pull from the Black Hole and the Star (if it hasn't fractured) using Semi-implicit Euler integration. It also checks if particles cross the event horizon, flagging them as "absorbed" (w = 0.0) so they disappear.
+$$d_{roche} \approx R_{star} \left( \frac{2 M_{bh}}{M_{star}} \right)^{1/3}$$
 
-### 2. OpenGL & CUDA Interoperability (`main.cpp`)
-To render 4 million particles at 60+ FPS, we cannot afford to copy memory from the GPU back to the CPU, and then back to the GPU for rendering.
-- The code uses **CUDA-GL Interop** (`cudaGraphicsGLRegisterBuffer`). 
-- We generate an OpenGL Vertex Buffer Object (VBO) and map it directly into CUDA's memory space. 
-- The CUDA physics kernel writes the updated positions directly into the graphics memory buffer, and OpenGL renders it instantly using `GL_POINTS` and a custom shader pipeline.
+When the star's distance $r_{star} < d_{roche}$, a *gravity fracture* is triggered in the simulation. The star's center of mass $M_{star}$ dynamically loses its gravitational hold on the $N$ gas particles, subjecting them entirely to the gravitational shear of $M_{bh}$.
 
-### 3. Optimus / Dual-GPU Native Support
-On many Linux laptops (Intel/AMD integrated graphics paired with an NVIDIA discrete GPU), OpenGL defaults to the integrated graphics while CUDA runs on NVIDIA. This usually causes interop to crash.
-The simulation natively exports `__NV_PRIME_RENDER_OFFLOAD` and `__GLX_VENDOR_LIBRARY_NAME` internally, forcing the window manager to build the OpenGL context on the discrete NVIDIA GPU.
+### 3. N-body Newtonian Gravity & Euler Integration
+Each gas particle $i$ experiences an acceleration vector $\vec{a}_i$ governed by Newtonian gravity. Prior to the tidal fracture, the acceleration is the superposition of the black hole's pull and the star's self-gravity:
 
----
+$$\vec{a}_i = - \frac{G M_{bh}}{|\vec{r}_{i, bh}|^2 + \epsilon} \mathbf{\hat{r}}_{i, bh} - \frac{G M_{star}}{|\vec{r}_{i, star}|^2 + \epsilon} \mathbf{\hat{r}}_{i, star}$$
 
-## 🛠️ Prerequisites & Dependencies
+Where $\epsilon$ is a softening parameter to prevent mathematical singularities when a particle passes exactly through the center of mass.
 
-To build and run this simulation, you will need:
-- **Linux OS** with an X11 or Wayland display server.
-- **NVIDIA GPU** with drivers installed.
-- **CUDA Toolkit** (nvcc compiler and libraries).
-- **CMake** (3.18 or newer).
-- Standard development libraries:
-  ```bash
-  sudo apt install build-essential cmake libglfw3-dev libgl1-mesa-dev
-  ```
+The system is updated using Semi-implicit Euler integration for symplectic stability:
+$$\vec{v}_i(t + \Delta t) = \vec{v}_i(t) + \vec{a}_i(t) \Delta t$$
+$$\vec{r}_i(t + \Delta t) = \vec{r}_i(t) + \vec{v}_i(t + \Delta t) \Delta t$$
+
+### 4. Thermal Gas Dynamics
+To model the star as a fluid rather than a rigid body of dust, particles are initialized with a localized thermal velocity vector $\vec{v}_{thermal}$ obeying an isotropic random distribution. 
+$$\vec{v}_{i, initial} = \vec{v}_{orbital} + \vec{v}_{thermal}$$
+This models the internal gas pressure $P = \frac{N k_B T}{V}$. Upon Roche limit fracture, this thermal kinetic energy drives the volumetric expansion of the accretion stream, forming an authentic 3D spaghettification effect.
 
 ---
 
-## 🚀 Building & Running
+## 💻 Technical Implementation
 
-### 1. Build the Project
-Clone the repository and build using CMake:
+- **CUDA Kernels**: The $O(N)$ gravitational integrations are dispatched across thousands of CUDA threads.
+- **CUDA-GL Interoperability**: Vertex Buffer Objects (VBOs) are mapped directly to CUDA device pointers via `cudaGraphicsGLRegisterBuffer`, achieving zero-copy rendering.
+- **NVIDIA Prime Offload**: Dynamically sets `__NV_PRIME_RENDER_OFFLOAD=1` to enforce discrete GPU context creation on Optimus hardware.
+
+## 🚀 Build & Run
+
 ```bash
-mkdir build
-cd build
-cmake ..
-make -j$(nproc)
+./run.sh
 ```
-
-### 2. Execute
-Run the simulation:
-```bash
-./nbody
-```
-
-### 3. Controls (ImGui)
-Once the window opens, you will see a control panel rendered via ImGui. You can:
-- **Play/Pause**: Stop the simulation to admire the gas streams.
-- **Time Scale**: Speed up or slow down the physics integration dynamically.
-- **Black Hole Mass & Event Horizon**: Tweak the physics properties in real time.
-- **Reset**: Instantly resets the star to apoapsis to watch the disruption happen all over again.
+*(Automatically creates the build directory, configures CMake, compiles with `make`, and executes the simulation).*

@@ -13,7 +13,6 @@
 #include "kernel.h"
 #include "PhysicsConstants.h"
 
-// Basic matrices
 struct Mat4 { float m[16]; };
 Mat4 createPerspective(float fov, float aspect, float near, float far) {
     Mat4 mat = {0};
@@ -29,13 +28,13 @@ Mat4 createLookAt(float3 eye, float3 center, float3 up) {
     float3 f = {center.x - eye.x, center.y - eye.y, center.z - eye.z};
     float lenF = sqrtf(f.x*f.x + f.y*f.y + f.z*f.z);
     f.x /= lenF; f.y /= lenF; f.z /= lenF;
-    
+
     float3 s = {f.y * up.z - f.z * up.y, f.z * up.x - f.x * up.z, f.x * up.y - f.y * up.x};
     float lenS = sqrtf(s.x*s.x + s.y*s.y + s.z*s.z);
     s.x /= lenS; s.y /= lenS; s.z /= lenS;
-    
+
     float3 u = {s.y * f.z - s.z * f.y, s.z * f.x - s.x * f.z, s.x * f.y - s.y * f.x};
-    
+
     Mat4 mat = {0};
     mat.m[0] = s.x; mat.m[4] = s.y; mat.m[8] = s.z; mat.m[12] = -(s.x*eye.x + s.y*eye.y + s.z*eye.z);
     mat.m[1] = u.x; mat.m[5] = u.y; mat.m[9] = u.z; mat.m[13] = -(u.x*eye.x + u.y*eye.y + u.z*eye.z);
@@ -58,7 +57,7 @@ void main() {
     }
     gl_Position = projection * view * vec4(aPos.xyz, 1.0);
     gl_PointSize = 1.0;
-    
+
     float dist = length(aPos.xyz);
     float t = clamp(dist / 100.0, 0.0, 1.0);
     vec3 colorCore = vec3(1.0, 0.9, 0.5);
@@ -80,24 +79,22 @@ void main() {
 )";
 
 int main() {
-    // Force NVIDIA GPU for OpenGL to avoid CUDA GL Interop errors on Optimus laptops (dual-GPU systems).
-    // This ensures OpenGL runs on the same discrete GPU as CUDA.
+
     setenv("__NV_PRIME_RENDER_OFFLOAD", "1", 1);
     setenv("__GLX_VENDOR_LIBRARY_NAME", "nvidia", 1);
 
     if (!glfwInit()) return -1;
-    
+
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
-    
+
     GLFWwindow* window = glfwCreateWindow(1920, 1080, "Black Hole Star Absorption", NULL, NULL);
     if (!window) { glfwTerminate(); return -1; }
     glfwMakeContextCurrent(window);
-    
+
     if (!gladLoadGLLoader((GLADloadproc)glfwGetProcAddress)) return -1;
-    
-    // Setup ImGui
+
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO(); (void)io;
@@ -105,11 +102,10 @@ int main() {
     ImGui_ImplGlfw_InitForOpenGL(window, true);
     ImGui_ImplOpenGL3_Init("#version 330");
 
-    // Compile Shaders
     GLuint vertexShader = glCreateShader(GL_VERTEX_SHADER);
     glShaderSource(vertexShader, 1, &vertexShaderSource, NULL);
     glCompileShader(vertexShader);
-    
+
     int success;
     char infoLog[512];
     glGetShaderiv(vertexShader, GL_COMPILE_STATUS, &success);
@@ -117,42 +113,39 @@ int main() {
         glGetShaderInfoLog(vertexShader, 512, NULL, infoLog);
         std::cerr << "ERROR::SHADER::VERTEX::COMPILATION_FAILED\n" << infoLog << std::endl;
     }
-    
+
     GLuint fragmentShader = glCreateShader(GL_FRAGMENT_SHADER);
     glShaderSource(fragmentShader, 1, &fragmentShaderSource, NULL);
     glCompileShader(fragmentShader);
-    
+
     glGetShaderiv(fragmentShader, GL_COMPILE_STATUS, &success);
     if (!success) {
         glGetShaderInfoLog(fragmentShader, 512, NULL, infoLog);
         std::cerr << "ERROR::SHADER::FRAGMENT::COMPILATION_FAILED\n" << infoLog << std::endl;
     }
-    
+
     GLuint shaderProgram = glCreateProgram();
     glAttachShader(shaderProgram, vertexShader);
     glAttachShader(shaderProgram, fragmentShader);
     glLinkProgram(shaderProgram);
-    
+
     glGetProgramiv(shaderProgram, GL_LINK_STATUS, &success);
     if (!success) {
         glGetProgramInfoLog(shaderProgram, 512, NULL, infoLog);
         std::cerr << "ERROR::SHADER::PROGRAM::LINKING_FAILED\n" << infoLog << std::endl;
     }
 
-    // Simulation params
     SimulationParams h_params;
     h_params.numParticles = 4000000;
     h_params.activeParticles = h_params.numParticles;
     h_params.G = 1.0f;
     h_params.bhMass = 50000.0f;
-    h_params.eventHorizon = 15.0f; // Increased so more particles are visually absorbed
+    h_params.eventHorizon = 15.0f; 
     h_params.starMassInitial = 1000.0f;
     h_params.starMassCurrent = h_params.starMassInitial;
-    // Meaningful initial velocity using orbital mechanics (Vis-viva equation).
-    // This sets the star on a perfectly grazing elliptical trajectory, starting at apoapsis (150.0).
-    // The periapsis (closest approach) is set deep inside the event horizon (5.0) to ensure >90% absorption.
-    float r_a = 150.0f; // Apoapsis distance
-    float r_p = 5.0f;   // Periapsis distance
+
+    float r_a = 150.0f; 
+    float r_p = 5.0f;   
     float v_a = sqrtf(h_params.G * h_params.bhMass * (2.0f * r_p) / (r_a * (r_a + r_p)));
     h_params.starVel = make_float3(0.0f, v_a, 0.0f);
     h_params.dt = 0.016f;
@@ -163,24 +156,23 @@ int main() {
     SimulationParams* d_params;
     cudaMalloc(&d_params, sizeof(SimulationParams));
 
-    // CUDA/GL Interop
     GLuint vao, vbo;
     glGenVertexArrays(1, &vao);
     glGenBuffers(1, &vbo);
-    
+
     glBindVertexArray(vao);
     glBindBuffer(GL_ARRAY_BUFFER, vbo);
     glBufferData(GL_ARRAY_BUFFER, h_params.numParticles * sizeof(float4), nullptr, GL_DYNAMIC_DRAW);
     glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, sizeof(float4), (void*)0);
     glEnableVertexAttribArray(0);
-    
+
     struct cudaGraphicsResource* cuda_vbo_resource = nullptr;
     cudaError_t err = cudaGraphicsGLRegisterBuffer(&cuda_vbo_resource, vbo, cudaGraphicsMapFlagsNone);
     if (err != cudaSuccess) {
         std::cerr << "CUDA GL Register failed: " << cudaGetErrorString(err) << std::endl;
         return -1;
     }
-    
+
     float4* d_velocities = nullptr;
     err = cudaMalloc(&d_velocities, h_params.numParticles * sizeof(float4));
     if (err != cudaSuccess) {
@@ -191,11 +183,10 @@ int main() {
     bool needReset = true;
     bool isPaused = false;
     float timeScale = 1.0f;
-    
+
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE);
 
-    // Camera
     float3 cameraPos = make_float3(0.0f, 150.0f, 250.0f);
     float3 cameraTarget = make_float3(0.0f, 0.0f, 0.0f);
     float3 cameraUp = make_float3(0.0f, 1.0f, 0.0f);
@@ -212,11 +203,11 @@ int main() {
         if (ImGui::Button(isPaused ? "Play" : "Pause")) isPaused = !isPaused;
         ImGui::SameLine();
         if (ImGui::Button("Reset")) needReset = true;
-        
+
         ImGui::SliderFloat("Time Scale", &timeScale, 0.1f, 5.0f);
         ImGui::SliderFloat("Black Hole Mass", &h_params.bhMass, 10000.0f, 200000.0f);
         ImGui::SliderFloat("Event Horizon", &h_params.eventHorizon, 1.0f, 20.0f);
-        
+
         if (h_params.tidalFracture) {
             ImGui::TextColored(ImVec4(1,0,0,1), "TIDAL FRACTURE OCCURRED");
         } else {
@@ -224,7 +215,7 @@ int main() {
         }
         ImGui::Text("Star Mass: %.1f", h_params.starMassCurrent);
         ImGui::Text("Star Pos: %.1f, %.1f, %.1f", h_params.starPos.x, h_params.starPos.y, h_params.starPos.z);
-        
+
         ImGui::End();
 
         if (needReset) {
@@ -235,40 +226,38 @@ int main() {
             h_params.starVel = make_float3(0.0f, v_a, 0.0f);
             h_params.starMassCurrent = h_params.starMassInitial;
             h_params.tidalFracture = false;
-            
+
             float4* d_positions;
             size_t num_bytes;
             cudaGraphicsMapResources(1, &cuda_vbo_resource, 0);
             cudaGraphicsResourceGetMappedPointer((void**)&d_positions, &num_bytes, cuda_vbo_resource);
-            
+
             launchInitParticles(d_positions, d_velocities, h_params);
-            
+
             cudaGraphicsUnmapResources(1, &cuda_vbo_resource, 0);
             needReset = false;
         }
 
         if (!isPaused) {
             h_params.dt = 0.016f * timeScale;
-            
-            // Macro Physics: Update the Star's central position based on Black Hole gravity
+
             if (!h_params.tidalFracture) {
                 float3 p = h_params.starPos;
                 float distSqBH = p.x*p.x + p.y*p.y + p.z*p.z;
                 float distBH = sqrtf(distSqBH);
-                
-                // Calculate Roche limit to determine if the star's self-gravity fractures
+
                 float rocheLimit = h_params.starRadius * cbrtf(2.0f * h_params.bhMass / h_params.starMassCurrent);
                 if (distBH < rocheLimit) {
-                    h_params.tidalFracture = true; // Trigger Tidal Disruption Event (TDE)
+                    h_params.tidalFracture = true; 
                 } else {
-                    // Apply gravitational pull from the Black Hole onto the Star Center of Mass
+
                     float f_bh = h_params.G * h_params.bhMass / distSqBH;
                     float3 a = make_float3(-p.x/distBH * f_bh, -p.y/distBH * f_bh, -p.z/distBH * f_bh);
-                    
+
                     h_params.starVel.x += a.x * h_params.dt;
                     h_params.starVel.y += a.y * h_params.dt;
                     h_params.starVel.z += a.z * h_params.dt;
-                    
+
                     h_params.starPos.x += h_params.starVel.x * h_params.dt;
                     h_params.starPos.y += h_params.starVel.y * h_params.dt;
                     h_params.starPos.z += h_params.starVel.z * h_params.dt;
@@ -278,14 +267,14 @@ int main() {
             }
 
             updateSimulationParams(d_params, h_params);
-            
+
             float4* d_positions;
             size_t num_bytes;
             cudaGraphicsMapResources(1, &cuda_vbo_resource, 0);
             cudaGraphicsResourceGetMappedPointer((void**)&d_positions, &num_bytes, cuda_vbo_resource);
-            
+
             h_params.activeParticles = launchUpdateParticles(d_positions, d_velocities, d_params, h_params.numParticles);
-            
+
             cudaGraphicsUnmapResources(1, &cuda_vbo_resource, 0);
         }
 
@@ -297,12 +286,12 @@ int main() {
         glClear(GL_COLOR_BUFFER_BIT);
 
         glUseProgram(shaderProgram);
-        
+
         float aspect = height > 0 ? (float)width / (float)height : 1.0f;
-        
+
         Mat4 proj = createPerspective(M_PI / 4.0f, aspect, 0.1f, 1000.0f);
         Mat4 view = createLookAt(cameraPos, cameraTarget, cameraUp);
-        
+
         glUniformMatrix4fv(glGetUniformLocation(shaderProgram, "projection"), 1, GL_FALSE, proj.m);
         glUniformMatrix4fv(glGetUniformLocation(shaderProgram, "view"), 1, GL_FALSE, view.m);
 
@@ -318,7 +307,7 @@ int main() {
     ImGui_ImplOpenGL3_Shutdown();
     ImGui_ImplGlfw_Shutdown();
     ImGui::DestroyContext();
-    
+
     glfwDestroyWindow(window);
     glfwTerminate();
     return 0;

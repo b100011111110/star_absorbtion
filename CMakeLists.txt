@@ -1,7 +1,6 @@
 cmake_minimum_required(VERSION 3.18)
 project(NBodySimulation LANGUAGES CXX C CUDA)
 
-# Output the compiled executable to the project root directory
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 
 find_package(glfw3 REQUIRED)
